@@ -188,8 +188,9 @@ def plot_transfer(
     region=None,
     out_path="jfet_transfer.png",
     show=True,
+    show_self_bias=True,
 ):
-    """Plot the Shockley curve, self-bias line, and Q-point; save as PNG."""
+    """Plot the Shockley curve, optional self-bias line, and Q-point; save as PNG."""
     import matplotlib.pyplot as plt
 
     vgs_curve, id_curve = generate_transfer_curve(idss_ma, vp_v)
@@ -203,15 +204,16 @@ def plot_transfer(
         linewidth=2.5,
     )
 
-    vgs_line = [vp_v, 0.0]
-    id_line = [-vgs / rs_kohm for vgs in vgs_line]
-    ax.plot(
-        vgs_line,
-        id_line,
-        label="Self-Bias Line: ID = -VGS/RS",
-        color="#a65a2c",
-        linewidth=2,
-    )
+    if show_self_bias:
+        vgs_line = [vp_v, 0.0]
+        id_line = [-vgs / rs_kohm for vgs in vgs_line]
+        ax.plot(
+            vgs_line,
+            id_line,
+            label="Self-Bias Line: ID = -VGS/RS",
+            color="#a65a2c",
+            linewidth=2,
+        )
 
     span = abs(vp_v)
     ax.set_xlim(vp_v - 0.05 * span, 0.05 * span)
