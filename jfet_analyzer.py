@@ -112,3 +112,198 @@ def check_region(vdd_v, rd_kohm, rs_kohm, id_ma, vgs_v, vp_v):
         "is_saturation": is_saturation,
         "status": status,
     }
+
+
+_INPUT_ORDER = [
+    ("RD", "R_D", "kΩ"),
+    ("RG", "R_G", "kΩ"),
+    ("RS", "R_S", "kΩ"),
+    ("IDSS", "I_DSS", "mA"),
+    ("VP", "V_P", "V"),
+    ("VDD", "V_DD", "V"),
+]
+
+
+def read_validated_inputs(input_func=input):
+    """Prompt for the six circuit parameters, re-asking only invalid fields."""
+    values = {}
+    for name, label, unit in _INPUT_ORDER:
+        while True:
+            raw = input_func(f"{label} ({unit}): ")
+            try:
+                values[name] = validate_parameter(name, raw)
+                break
+            except ValueError as exc:
+                print(f"คำเตือน: {exc} กรุณากรอกใหม่")
+    return values
+
+
+def format_results(inputs, q_point, region):
+    """Format the CLI summary and results as a Thai text block."""
+    lines = [
+        "",
+        "=== สรุปอินพุต ===",
+        (
+            f"R_D = {inputs['RD']:.2f} kΩ, R_G = {inputs['RG']:.2f} kΩ, "
+            f"R_S = {inputs['RS']:.2f} kΩ"
+        ),
+        (
+            f"I_DSS = {inputs['IDSS']:.2f} mA, V_P = {inputs['VP']:.2f} V, "
+            f"V_DD = {inputs['VDD']:.2f} V"
+        ),
+        "",
+        "=== ผลการวิเคราะห์ ===",
+    ]
+
+    if not q_point or not q_point.get("found"):
+        lines.append(
+            "Warning: ไม่พบ Q-point ที่ใช้ได้ "
+            "(ไม่มีรากที่อยู่ในช่วง V_P <= V_GS <= 0)"
+        )
+        return "\n".join(lines)
+
+    lines.append(f"VGS = {q_point['vgs_v']:.2f} V")
+    lines.append(f"ID = {q_point['id_ma']:.2f} mA")
+
+    if region is None:
+        lines.append("สถานะ: ไม่ได้ตรวจ Operating Region")
+        return "\n".join(lines)
+
+    lines.append(f"VDS = {region['vds_v']:.2f} V")
+    lines.append(f"VDS(sat) = {region['vds_sat_v']:.2f} V")
+    lines.append(f"สถานะ: {region['status']}")
+    if not region["is_saturation"]:
+        lines.append(
+            "Warning: Model not applicable — ค่าที่คำนวณได้ไม่ใช่ Q-point ที่ใช้ได้ "
+            "(VDS < VGS - VP หรือ VDS <= 0)"
+        )
+    return "\n".join(lines)
+
+
+def plot_transfer(
+    idss_ma,
+    vp_v,
+    rs_kohm,
+    q_point=None,
+    region=None,
+    out_path="jfet_transfer.png",
+    show=True,
+):
+    """Plot the Shockley curve, self-bias line, and Q-point; save as PNG."""
+    import matplotlib.pyplot as plt
+
+    vgs_curve, id_curve = generate_transfer_curve(idss_ma, vp_v)
+    fig, ax = plt.subplots(figsize=(8, 5))
+
+    ax.plot(
+        vgs_curve,
+        id_curve,
+        label="Shockley: ID = IDSS(1 - VGS/VP)^2",
+        color="#07766e",
+        linewidth=2.5,
+    )
+
+    vgs_line = [vp_v, 0.0]
+    id_line = [-vgs / rs_kohm for vgs in vgs_line]
+    ax.plot(
+        vgs_line,
+        id_line,
+        label="Self-Bias Line: ID = -VGS/RS",
+        color="#a65a2c",
+        linewidth=2,
+    )
+
+    span = abs(vp_v)
+    ax.set_xlim(vp_v - 0.05 * span, 0.05 * span)
+    ax.set_ylim(0.0, idss_ma * 1.1)
+
+    if q_point and q_point.get("found"):
+        q_vgs = q_point["vgs_v"]
+        q_id = q_point["id_ma"]
+        valid_point = region is None or region.get("is_saturation", False)
+        marker = "o" if valid_point else "X"
+        color = "#a65a2c" if valid_point else "#c0392b"
+        marker_label = (
+            f"Q-point ({q_vgs:.2f} V, {q_id:.2f} mA)"
+            if valid_point
+            else f"Not a valid Q-point ({q_vgs:.2f} V, {q_id:.2f} mA)"
+        )
+        ax.scatter(
+            [q_vgs],
+            [q_id],
+            color=color,
+            marker=marker,
+            s=90,
+            zorder=5,
+            label=marker_label,
+        )
+        ax.annotate(
+            "Q" if valid_point else "Not a valid Q-point",
+            xy=(q_vgs, q_id),
+            xytext=(8, 8),
+            textcoords="offset points",
+            color=color,
+            fontweight="bold",
+        )
+
+    if q_point is None or not q_point.get("found"):
+        ax.text(
+            0.02,
+            0.95,
+            "Warning: No valid Q-point in VP <= VGS <= 0",
+            transform=ax.transAxes,
+            color="#c0392b",
+            va="top",
+            fontweight="bold",
+        )
+    elif region is not None and not region.get("is_saturation", False):
+        ax.text(
+            0.02,
+            0.95,
+            "Warning: Model not applicable\n(not a valid Q-point)",
+            transform=ax.transAxes,
+            color="#c0392b",
+            va="top",
+            fontweight="bold",
+        )
+
+    ax.set_title("N-Channel JFET Self-Bias Transfer Characteristic")
+    ax.set_xlabel("VGS (V)")
+    ax.set_ylabel("ID (mA)")
+    ax.grid(True, linestyle="--", alpha=0.4)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    if show:
+        plt.show()
+    plt.close(fig)
+    return out_path
+
+
+def main(input_func=input, show_plot=True):
+    """Run the full CLI pipeline: inputs -> solver -> region -> output -> plot."""
+    values = read_validated_inputs(input_func)
+    q_point = solve_self_bias(values["IDSS"], values["VP"], values["RS"])
+    region = None
+    if q_point["found"]:
+        region = check_region(
+            values["VDD"],
+            values["RD"],
+            values["RS"],
+            q_point["id_ma"],
+            q_point["vgs_v"],
+            values["VP"],
+        )
+    print(format_results(values, q_point, region))
+    plot_transfer(
+        values["IDSS"],
+        values["VP"],
+        values["RS"],
+        q_point,
+        region,
+        show=show_plot,
+    )
+
+
+if __name__ == "__main__":
+    main()

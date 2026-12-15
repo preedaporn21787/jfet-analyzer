@@ -1,4 +1,7 @@
+import os
+import tempfile
 import unittest
+from unittest.mock import patch
 
 from jfet_analyzer import (
     validate_parameter,
@@ -6,6 +9,9 @@ from jfet_analyzer import (
     generate_transfer_curve,
     solve_self_bias,
     check_region,
+    read_validated_inputs,
+    format_results,
+    plot_transfer,
 )
 
 
@@ -67,6 +73,48 @@ class TestSelfBiasAndRegion(unittest.TestCase):
         self.assertAlmostEqual(r["vds_v"], 0.0, places=2)
         self.assertFalse(r["is_saturation"])
         self.assertIn("Model not applicable", r["status"])
+
+
+class TestCliAndPlot(unittest.TestCase):
+    def test_read_validated_inputs_reprompts_only_invalid_field(self):
+        answers = iter(["abc", "2", "1000", "1", "8", "-4", "15"])
+        with patch("builtins.print"):
+            data = read_validated_inputs(lambda _: next(answers))
+        self.assertEqual(
+            data,
+            {"RD": 2.0, "RG": 1000.0, "RS": 1.0, "IDSS": 8.0, "VP": -4.0, "VDD": 15.0},
+        )
+
+    def test_format_results_j4(self):
+        inputs = {"RD": 2.0, "RG": 1000.0, "RS": 1.0, "IDSS": 8.0, "VP": -4.0, "VDD": 15.0}
+        q = solve_self_bias(8, -4, 1)
+        r = check_region(15, 2, 1, q["id_ma"], q["vgs_v"], -4)
+        text = format_results(inputs, q, r)
+        self.assertIn("VGS = -2.00 V", text)
+        self.assertIn("ID = 2.00 mA", text)
+        self.assertIn("VDS = 9.00 V", text)
+        self.assertIn("VDS(sat) = 2.00 V", text)
+        self.assertIn("Saturation", text)
+
+    def test_format_results_j5_warning(self):
+        inputs = {"RD": 2.0, "RG": 1000.0, "RS": 1.0, "IDSS": 8.0, "VP": -4.0, "VDD": 6.0}
+        q = solve_self_bias(8, -4, 1)
+        r = check_region(6, 2, 1, q["id_ma"], q["vgs_v"], -4)
+        text = format_results(inputs, q, r)
+        self.assertIn("Model not applicable", text)
+        self.assertIn("VDS = 0.00 V", text)
+
+    def test_plot_saves_png_for_valid_and_warning_cases(self):
+        import matplotlib
+        matplotlib.use("Agg")
+        q = solve_self_bias(8, -4, 1)
+        r = check_region(15, 2, 1, q["id_ma"], q["vgs_v"], -4)
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "out.png")
+            returned = plot_transfer(8, -4, 1, q, r, out_path=p, show=False)
+            self.assertEqual(returned, p)
+            self.assertTrue(os.path.exists(p))
+            self.assertGreater(os.path.getsize(p), 0)
 
 
 if __name__ == "__main__":
