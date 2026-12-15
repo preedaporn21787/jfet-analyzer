@@ -3,7 +3,7 @@
 - **Project:** JFET Self-Bias Analyzer (N-channel JFET)
 - **Course:** ENG29 2121 Computer Programming for Electrical Engineers
 - **วันที่:** 2026-12-15
-- **สถานะเอกสาร:** Step 3 — Requirements (Step 4 Architecture Diagram และการอนุมัติจะเพิ่มภายหลัง)
+- **สถานะเอกสาร:** Step 3–4 — Requirements, Input/Output Contract และ Architecture Diagram (พร้อมสำหรับเริ่ม Step 5)
 
 ---
 
@@ -112,7 +112,50 @@
 
 ---
 
-## 7. Decision Log (สรุปจากขั้น Brainstorming)
+## 7. Architecture / Data Flow Diagram (Step 4)
+
+### 7.1 Data Flow Diagram
+
+```mermaid
+flowchart TD
+    IN["User Inputs (CLI)<br/>RD, RG, RS (kΩ)<br/>IDSS (mA), VP (V), VDD (V)"] --> VAL["Validate Inputs<br/>numeric / finite / range checks<br/>invalid → Thai warning + re-prompt same field"]
+    VAL -->|valid| TM["Transfer Model<br/>ID = IDSS (1 - VGS/VP)^2<br/>VP ≤ VGS ≤ 0; cutoff if VGS ≤ VP"]
+    VAL -->|valid| SB["Self-Bias Solver<br/>VGS = -ID·RS<br/>solve quadratic, select physical root"]
+    TM --> PLOT["Plot Transfer Characteristics<br/>Shockley curve + Self-Bias line + Q marker"]
+    SB --> REG["Operating Region Check<br/>VDS = VDD - ID(RD+RS)<br/>VDS(sat) = VGS - VP"]
+    SB --> PLOT
+    REG -->|saturation OK| RES["Results<br/>VGS, ID, VDS, VDS(sat), Status<br/>2 decimal places + units"]
+    REG -->|VDS < VGS - VP| WARN["Warning: Model not applicable<br/>not a valid Q-point<br/>values labelled, still plotted"]
+    WARN --> RES
+    RES --> OUT["Save jfet_transfer.png<br/>+ show plot window"]
+    PLOT --> OUT
+```
+
+**สรุปเส้นทางข้อมูล:** `Input → Validate → Transfer Model / Self-Bias Solver → Operating Region Check → Results + Plot + Warning` โดยฟังก์ชันทั้งหมดอยู่ในไฟล์ `jfet_analyzer.py` และใช้ `matplotlib` เฉพาะขั้นพล็อต
+
+### 7.2 หน้าที่ของแต่ละโมดูล/ฟังก์ชัน
+
+| โมดูล/ฟังก์ชัน | Input | Output | หน้าที่ |
+|---|---|---|---|
+| `main()` | — | — | ควบคุมลำดับการทำงาน: รับอินพุต → ตรวจสอบ → คำนวณ Transfer/Self-Bias → ตรวจ Region → แสดงผลและพล็อต |
+| `read_validated_inputs()` | ข้อความจากผู้ใช้ทาง CLI ทีละช่อง | ค่าพารามิเตอร์ที่ผ่านการตรวจสอบ (float) | ถามค่าตามลำดับ; เรียก validation; ถ้าผิดแสดงข้อความเตือนภาษาไทยและถามซ้ำเฉพาะช่องนั้น |
+| `validate_parameter()` | ชื่อพารามิเตอร์, ข้อความตัวเลข | ค่าตัวเลข หรือข้อความ error | ตรวจว่าเป็นจำนวนจริงจำกัดและอยู่ในเงื่อนไข: $R_D \ge 0$, $R_G > 0$, $R_S > 0$, $I_{DSS} > 0$, $V_P < 0$, $V_{DD} > 0$ |
+| `transfer_current()` | `idss_ma`, `vp_v`, `vgs_v` | `id_ma` (mA) หรือ error | คำนวณ $I_D = I_{DSS}(1 - V_{GS}/V_P)^2$ ในช่วง $V_P \le V_{GS} \le 0$; ถ้า $V_{GS} \le V_P$ คืน 0 (Cutoff); ถ้า $V_{GS} > 0$ แจ้งนอกขอบเขต |
+| `generate_transfer_curve()` | `idss_ma`, `vp_v`, จำนวนจุด (ค่าเริ่มต้น ~200) | ชุดข้อมูล $(V_{GS}, I_D)$ | สร้างจุดข้อมูล $V_{GS}$ ตั้งแต่ $V_P$ ถึง 0 สำหรับวาดเส้นโค้ง Shockley |
+| `solve_self_bias()` | `idss_ma`, `vp_v`, `rs_kohm` | `idq_ma`, `vgsq_v`, สถานะพบ/ไม่พบราก | สร้างสมการกำลังสองจาก $V_{GS} = -I_D R_S$ และสมการ Shockley; เลือกรากที่ $0 \le I_D \le I_{DSS}$ และ $V_P \le V_{GS} \le 0$; ถ้าไม่มีให้แจ้งเตือน |
+| `check_region()` | `vdd_v`, `rd_kohm`, `rs_kohm`, `idq_ma`, `vgsq_v`, `vp_v` | `vds_v`, `vds_sat_v`, สถานะ Saturation / Warning | คำนวณ $V_{DS} = V_{DD} - I_D(R_D+R_S)$ และ $V_{DS(sat)} = V_{GS} - V_P$; ตรวจ $V_{DS} \ge V_{DS(sat)}$ และ $V_{DS} > 0$; ถ้าไม่ผ่านคืน Warning `Model not applicable` |
+| `plot_transfer()` | `idss_ma`, `vp_v`, `rs_kohm`, ข้อมูลเส้นโค้ง, Q-point, สถานะ | ไฟล์ `jfet_transfer.png` + หน้าต่างกราฟ | วาดเส้นโค้ง Shockley, เส้น Self-Bias $I_D = -V_{GS}/R_S$, marker Q-point, แกนมีหน่วย V/mA, legend, grid; บันทึก PNG และแสดงกราฟ (ป้ายภาษาอังกฤษ) |
+| `format_and_print_results()` | พารามิเตอร์อินพุต, ผล Q-point, ผล Region, คำเตือน | ข้อความสรุปในเทอร์มินัล | แสดงสรุปอินพุต, $V_{GS}$, $I_D$, $V_{DS}$, $V_{DS(sat)}$, สถานะ และคำเตือน (ทศนิยม 2 ตำแหน่ง) |
+
+### 7.3 Design reviewed and approved by me
+
+**Design reviewed and approved by me** — 2026-12-15
+
+เหตุผลที่เลือกโครงสร้างนี้: แยก Input Validation, Transfer Model, Self-Bias Solver, Operating Region Check และ Plot/Results ออกจากกัน เพราะแต่ละส่วนตรงกับสมการ/เงื่อนไขทางวิศวกรรมที่ตรวจสอบได้ชัดเจน ทำให้ทดสอบ Transfer Model (กรณี J1–J3) แยกจาก Self-Bias Solver (กรณี J4–J5) ได้ และยังคงเป็นโปรแกรมไฟล์เดียวที่รันง่ายในเวลา 3 ชั่วโมง
+
+---
+
+## 8. Decision Log (สรุปจากขั้น Brainstorming)
 
 | หัวข้อ | การตัดสินใจ | เหตุผล |
 |---|---|---|
@@ -125,8 +168,8 @@
 
 ---
 
-## 8. เอกสารที่เกี่ยวข้องและขั้นตอนถัดไป
+## 9. เอกสารที่เกี่ยวข้องและขั้นตอนถัดไป
 
-- รีวิวและบันทึกการตัดสินใจจากขั้น Brainstorming: `ideas.md` (และจะจัดให้ตรงตามโครงสร้าง `docs/ideas.md` ตามใบงาน)
+- รีวิวและบันทึกการตัดสินใจจากขั้น Brainstorming: `docs/ideas.md`
 - เอกสารออกแบบเชิงเทคนิคฉบับเต็ม: `docs/superpowers/specs/2026-12-15-jfet-analyzer-design.md`
-- **Step 4 (ยังไม่ทำในเอกสารนี้):** วาด Architecture / Data Flow Diagram (Input → Validate → Transfer Model + Self-Bias Solver → Results + Plot + Warning) และเพิ่มข้อความ `Design reviewed and approved by me` พร้อมเหตุผลใน `docs/design.md` ก่อนเริ่มเขียนโค้ด
+- **ขั้นตอนถัดไป (Step 5–6):** เขียนแผนงานและสร้าง `jfet_analyzer.py` ตาม Architecture Diagram นี้ โดยเริ่มจาก Transfer Model ก่อน แล้วเพิ่ม Self-Bias Solver และตรวจ Operating Region
