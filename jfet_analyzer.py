@@ -189,91 +189,181 @@ def plot_transfer(
     out_path="jfet_transfer.png",
     show=True,
 ):
-    """Plot the Shockley curve, self-bias line, and Q-point; save as PNG."""
+    """Plot the Shockley transfer curve and Q-point in textbook style.
+
+    The figure shows only the Shockley model curve, the Q-point, dashed
+    guide lines, and arrow axes. The self-bias line and red warning overlays
+    are intentionally omitted to match the reference transfer diagram.
+    """
     import matplotlib.pyplot as plt
 
-    vgs_curve, id_curve = generate_transfer_curve(idss_ma, vp_v)
-    fig, ax = plt.subplots(figsize=(8, 5))
+    curve_color = "#07766e"
+    axis_color = "#4b5a68"
+    guide_color = "#7fa8a4"
+    q_color = "#a65a2c"
 
+    vgs_curve, id_curve = generate_transfer_curve(idss_ma, vp_v)
+    fig, ax = plt.subplots(figsize=(7.0, 5.4))
+    fig.patch.set_facecolor("white")
+    ax.set_facecolor("white")
+
+    span = abs(vp_v)
+    ax.set_xlim(vp_v, 0.10 * span)
+    ax.set_ylim(0.0, idss_ma * 1.12)
+
+    # Draw the axes as arrows, textbook style.
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    arrow = {
+        "arrowstyle": "-|>",
+        "color": axis_color,
+        "lw": 1.6,
+        "shrinkA": 0,
+        "shrinkB": 0,
+        "mutation_scale": 16,
+    }
+    ax.annotate(
+        "",
+        xy=(1.02, 0.0),
+        xycoords="axes fraction",
+        xytext=(0.0, 0.0),
+        arrowprops=arrow,
+        annotation_clip=False,
+    )
+    ax.annotate(
+        "",
+        xy=(0.0, 1.02),
+        xycoords="axes fraction",
+        xytext=(0.0, 0.0),
+        arrowprops=arrow,
+        annotation_clip=False,
+    )
+
+    # Shockley transfer curve only.
     ax.plot(
         vgs_curve,
         id_curve,
-        label="Shockley: ID = IDSS(1 - VGS/VP)^2",
-        color="#07766e",
-        linewidth=2.5,
+        color=curve_color,
+        linewidth=2.8,
+        solid_capstyle="round",
+        zorder=3,
     )
 
-    vgs_line = [vp_v, 0.0]
-    id_line = [-vgs / rs_kohm for vgs in vgs_line]
-    ax.plot(
-        vgs_line,
-        id_line,
-        label="Self-Bias Line: ID = -VGS/RS",
-        color="#a65a2c",
-        linewidth=2,
-    )
-
-    span = abs(vp_v)
-    ax.set_xlim(vp_v - 0.05 * span, 0.05 * span)
-    ax.set_ylim(0.0, idss_ma * 1.1)
-
+    # Q-point with dashed guides back to both axes.
     if q_point and q_point.get("found"):
         q_vgs = q_point["vgs_v"]
         q_id = q_point["id_ma"]
-        valid_point = region is None or region.get("is_saturation", False)
-        marker = "o" if valid_point else "X"
-        color = "#a65a2c" if valid_point else "#c0392b"
-        marker_label = (
-            f"Q-point ({q_vgs:.2f} V, {q_id:.2f} mA)"
-            if valid_point
-            else f"Not a valid Q-point ({q_vgs:.2f} V, {q_id:.2f} mA)"
+        dash = (0, (4, 3))
+        ax.plot(
+            [vp_v, q_vgs],
+            [q_id, q_id],
+            color=guide_color,
+            linewidth=1.0,
+            linestyle=dash,
+            zorder=2,
+        )
+        ax.plot(
+            [q_vgs, q_vgs],
+            [0.0, q_id],
+            color=guide_color,
+            linewidth=1.0,
+            linestyle=dash,
+            zorder=2,
         )
         ax.scatter(
             [q_vgs],
             [q_id],
-            color=color,
-            marker=marker,
-            s=90,
+            color=q_color,
+            s=70,
+            edgecolors="none",
             zorder=5,
-            label=marker_label,
         )
         ax.annotate(
-            "Q" if valid_point else "Not a valid Q-point",
+            "Q",
             xy=(q_vgs, q_id),
-            xytext=(8, 8),
+            xytext=(12, 13),
             textcoords="offset points",
-            color=color,
+            color=q_color,
+            fontsize=14,
             fontweight="bold",
+            fontstyle="italic",
         )
 
-    if q_point is None or not q_point.get("found"):
-        ax.text(
-            0.02,
-            0.95,
-            "Warning: No valid Q-point in VP <= VGS <= 0",
-            transform=ax.transAxes,
-            color="#c0392b",
-            va="top",
-            fontweight="bold",
-        )
-    elif region is not None and not region.get("is_saturation", False):
-        ax.text(
-            0.02,
-            0.95,
-            "Warning: Model not applicable\n(not a valid Q-point)",
-            transform=ax.transAxes,
-            color="#c0392b",
-            va="top",
-            fontweight="bold",
-        )
+    # Curve label.
+    ax.text(
+        0.55,
+        0.76,
+        "Shockley model",
+        transform=ax.transAxes,
+        color=curve_color,
+        fontsize=12.5,
+        ha="left",
+        va="center",
+    )
 
-    ax.set_title("N-Channel JFET Self-Bias Transfer Characteristic")
-    ax.set_xlabel("VGS (V)")
-    ax.set_ylabel("ID (mA)")
-    ax.grid(True, linestyle="--", alpha=0.4)
-    ax.legend()
+    # Axis labels and reference ticks.
+    ax.text(
+        -0.015,
+        1.07,
+        r"$\mathbf{I}_{\mathbf{D}}$",
+        transform=ax.transAxes,
+        color=axis_color,
+        fontsize=15,
+        ha="right",
+        va="bottom",
+    )
+    ax.text(
+        -0.015,
+        0.965,
+        r"$I_{DSS}$",
+        transform=ax.transAxes,
+        color=axis_color,
+        fontsize=11,
+        ha="right",
+        va="center",
+    )
+    ax.annotate(
+        r"$V_P$",
+        xy=(vp_v, 0.0),
+        xytext=(0, -9),
+        textcoords="offset points",
+        color=axis_color,
+        fontsize=12,
+        ha="center",
+        va="top",
+        annotation_clip=False,
+    )
+    ax.annotate(
+        "0 V",
+        xy=(0.0, 0.0),
+        xytext=(0, -9),
+        textcoords="offset points",
+        color=axis_color,
+        fontsize=11,
+        ha="center",
+        va="top",
+        annotation_clip=False,
+    )
+    ax.text(
+        1.01,
+        -0.10,
+        r"$\mathbf{V}_{\mathbf{GS}}$",
+        transform=ax.transAxes,
+        color=axis_color,
+        fontsize=15,
+        ha="right",
+        va="top",
+    )
+
     fig.tight_layout()
-    fig.savefig(out_path, dpi=150)
+    fig.savefig(
+        out_path,
+        dpi=150,
+        bbox_inches="tight",
+        facecolor=fig.get_facecolor(),
+    )
     if show:
         plt.show()
     plt.close(fig)

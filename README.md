@@ -13,7 +13,7 @@ Python CLI tool for analyzing N-channel JFET Self-Bias circuits. Computes the Tr
 - **Transfer Model** — Computes $I_D = I_{DSS}\left(1 - V_{GS}/V_P\right)^2$ for $V_P \le V_{GS} \le 0$
 - **Self-Bias Solver** — Solves quadratic from $V_{GS} = -I_D R_S$ combined with Shockley equation; selects physically valid root
 - **Operating Region Check** — Computes $V_{DS}$ and checks $V_{DS} \ge V_{GS} - V_P$ (Saturation condition)
-- **Transfer Characteristic Plot** — Generates `jfet_transfer.png` with Shockley curve, Self-Bias line, and Q-point marker
+- **Transfer Characteristic Plot** — Generates `jfet_transfer.png` with the Shockley curve, Q-point marker, and dashed guide lines in a clean textbook style
 - **Unit Consistency** — Uses mA, kΩ, V throughout with $1\,\text{mA} \times 1\,\text{k}\Omega = 1\,\text{V}$
 
 ## Installation
@@ -61,7 +61,7 @@ VDS(sat) = 2.00 V
 สถานะ: Saturation
 ```
 
-A plot window will open showing the Shockley curve, Self-Bias line, and Q-point marker. The figure is also saved as `jfet_transfer.png`.
+A plot window will open showing the Shockley transfer curve with the Q-point and dashed guide lines. The figure is also saved as `jfet_transfer.png`.
 
 ## Verification
 
