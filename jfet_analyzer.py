@@ -66,3 +66,49 @@ def generate_transfer_curve(idss_ma, vp_v, num_points=200):
     vgs_list[-1] = 0.0
     id_list = [transfer_current(idss_ma, vp_v, vgs) for vgs in vgs_list]
     return vgs_list, id_list
+
+
+def solve_self_bias(idss_ma, vp_v, rs_kohm):
+    """Solve Shockley + VGS = -ID*RS and return the physical Q-point."""
+    if not all(math.isfinite(value) for value in (idss_ma, vp_v, rs_kohm)):
+        raise ValueError("ค่าพารามิเตอร์ต้องเป็นจำนวนจริงจำกัด")
+    if idss_ma <= 0 or vp_v >= 0 or rs_kohm <= 0:
+        raise ValueError("ต้องมี I_DSS > 0, V_P < 0 และ R_S > 0")
+
+    ratio = rs_kohm / abs(vp_v)
+    a = idss_ma * ratio ** 2
+    b = -(1.0 + 2.0 * idss_ma * ratio)
+    c = idss_ma
+    discriminant = b * b - 4.0 * a * c
+    if discriminant < 0:
+        return {"found": False, "id_ma": None, "vgs_v": None}
+
+    sqrt_disc = math.sqrt(discriminant)
+    roots = [(-b - sqrt_disc) / (2.0 * a), (-b + sqrt_disc) / (2.0 * a)]
+    tolerance = 1e-9
+    for id_ma in sorted(roots):
+        vgs_v = -id_ma * rs_kohm
+        if (-tolerance <= id_ma <= idss_ma + tolerance
+                and vp_v - tolerance <= vgs_v <= tolerance):
+            id_clean = min(max(id_ma, 0.0), idss_ma)
+            return {"found": True, "id_ma": id_clean, "vgs_v": -id_clean * rs_kohm}
+
+    return {"found": False, "id_ma": None, "vgs_v": None}
+
+
+def check_region(vdd_v, rd_kohm, rs_kohm, id_ma, vgs_v, vp_v):
+    """Compute VDS and check whether the Q-point is in saturation."""
+    vds_v = vdd_v - id_ma * (rd_kohm + rs_kohm)
+    vds_sat_v = vgs_v - vp_v
+    is_saturation = (vds_v >= vds_sat_v) and (vds_v > 0)
+    status = (
+        "Saturation"
+        if is_saturation
+        else "Warning: Model not applicable (not in saturation)"
+    )
+    return {
+        "vds_v": vds_v,
+        "vds_sat_v": vds_sat_v,
+        "is_saturation": is_saturation,
+        "status": status,
+    }
