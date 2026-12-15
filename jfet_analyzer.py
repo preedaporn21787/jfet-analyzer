@@ -222,7 +222,7 @@ def plot_transfer(
         q_id = q_point["id_ma"]
         valid_point = region is None or region.get("is_saturation", False)
         marker = "o" if valid_point else "X"
-        color = "#a65a2c" if valid_point else "#c0392b"
+        color = "#a65a2c" if valid_point else "#4b5a68"
         marker_label = (
             f"Q-point ({q_vgs:.2f} V, {q_id:.2f} mA)"
             if valid_point
@@ -252,7 +252,7 @@ def plot_transfer(
             0.95,
             "Warning: No valid Q-point in VP <= VGS <= 0",
             transform=ax.transAxes,
-            color="#c0392b",
+            color="#4b5a68",
             va="top",
             fontweight="bold",
         )
@@ -262,7 +262,7 @@ def plot_transfer(
             0.95,
             "Warning: Model not applicable\n(not a valid Q-point)",
             transform=ax.transAxes,
-            color="#c0392b",
+            color="#4b5a68",
             va="top",
             fontweight="bold",
         )
